@@ -1,0 +1,100 @@
+Ques:-
+
+A xFusionCorp Industries data scientist has accumulated ten runs in the fraud-detection MLflow experiment. Your task is to triage those runs via the MLflow UI: mark the single best-performing candidate as the shortlisted model, and flag every clearly under-performing run for removal.
+
+1. The MLflow tracking server is already running on port 5000, and the fraud-detection experiment has been pre-populated with ten runs. The runs can be viewed via the MLflow UI button → fraud-detection experiment.
+
+2. Using the MLflow UI, complete the triage below. The end state is what is tested—the path taken through the UI is not.
+
+	-> Shortlist the best candidate. Among all runs where metrics.f1_score > 0.85, the single run with the highest f1_score must carry a run-level tag: key review-status, value shortlisted.
+	-> Reject the under-performers. Every run where metrics.f1_score < 0.75 must carry a run-level tag: key review-status, value rejected.
+
+3. The other runs (those in the 0.75 ≤ f1 ≤ 0.85 band, and the second-best shortlisting candidate) must carry no review-status tag at all.
+
+
+
+Soln:-
+
+Step 1: Navigate to the directory
+
+cd /root/code
+
+
+
+Step 2: Point to the Tracking Server (MLflow UI) -> (Now MLflow commands and Python API calls will connect to the running server.)
+
+export MLFLOW_TRACKING_URI=http://127.0.0.1:5000
+
+
+
+Step 3: Get the Experiment ID
+
+python -c "import mlflow; print(mlflow.get_experiment_by_name('fraud-detection').experiment_id)"
+
+
+
+Step 4: List all Runs with "f1_score"
+
+python -c "
+import mlflow
+from mlflow.tracking import MlflowClient
+
+client = MlflowClient()
+exp = client.get_experiment_by_name('fraud-detection')
+runs = client.search_runs(exp.experiment_id)
+for r in runs:
+    print(r.info.run_id, r.data.metrics.get('f1_score'))
+"
+
+---> now we’re on the right track. The MLflow CLI itself doesn’t have runs set-tag, so the way to apply tags is via the Python API. 
+You already listed the runs and their f1_score values, so let’s automate the triage with a short script mentioned below
+
+
+
+Step 5: Create the python script named "triage_runs.py"
+
+import mlflow
+from mlflow.tracking import MlflowClient
+
+# Point to the tracking server
+mlflow.set_tracking_uri("http://127.0.0.1:5000") # MLflow UI
+
+client = MlflowClient()
+exp = client.get_experiment_by_name("fraud-detection") # "fraud-detection" is the name of the ML project
+
+runs = client.search_runs(exp.experiment_id)
+
+# Find best run among those with f1_score > 0.85
+best_run = None
+best_score = -1
+
+for r in runs:
+    f1 = r.data.metrics.get("f1_score")
+    if f1 is None:
+        continue
+    if f1 > 0.85 and f1 > best_score:
+        best_score = f1
+        best_run = r.info.run_id
+
+# Tag the best run
+if best_run:
+    client.set_tag(best_run, "review-status", "shortlisted")
+    print(f"Shortlisted run: {best_run} with f1_score={best_score}")
+
+# Tag underperformers
+for r in runs:
+    f1 = r.data.metrics.get("f1_score")
+    if f1 is not None and f1 < 0.75:
+        client.set_tag(r.info.run_id, "review-status", "rejected")
+        print(f"Rejected run: {r.info.run_id} with f1_score={f1}")
+
+
+
+Step 6: Run the above create Python Script
+
+python3 triage_runs.py
+
+---> Expected Output:
+f8b3c55fbca543b88669fde882701c68 (f1=0.95) → shortlisted
+11eb026efc7d4598a38099298ccf9632 (f1=0.70) → rejected
+78de419555b64e9f934c9c67179b3cac (f1=0.72) → rejected
